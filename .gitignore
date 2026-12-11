@@ -221,3 +221,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# project additions
+.venv/
+__pycache__/
+*.pyc
+graphify-out/
+.pytest_cache/
+.DS_Store

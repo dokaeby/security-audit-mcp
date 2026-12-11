@@ -1,0 +1,22 @@
+security-audit-mcp — attribution
+================================
+
+This project consolidates detection logic and data from the following
+MIT-licensed upstream projects:
+
+1. alirezarezvani/claude-skills — skill-security-auditor (MIT License)
+   Pattern tables for code execution, obfuscation, network, credential,
+   filesystem, privilege, deserialization, prompt-injection and dependency
+   scanning; suppression-comment mechanism; verdict model.
+
+2. smartchainark/skill-security-audit (MIT License, Copyright (c) 2026
+   smartchainark) — IOC database (ioc_database.json, SlowMist ClawHub threat
+   intelligence), base64-blob decode-and-verify detector, entropy detector,
+   persistence / install-hook / social-engineering detectors, fleet-scan idea.
+
+3. trailofbits/skills — supply-chain-risk-auditor: NOT copied. This server
+   shells out to the upstream scripts installed with the skill so upstream
+   updates propagate automatically.
+
+jorgealves/agent_skills prompt-injection-scanner was evaluated and NOT used
+(the skill no longer exists in the upstream repo; the repo is GPL-3.0).

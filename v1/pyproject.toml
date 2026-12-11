@@ -1,0 +1,13 @@
+[project]
+name = "security-audit-mcp"
+version = "0.1.0"
+description = "Unified security-audit MCP server: skill/plugin auditing, prompt-injection scanning, supply-chain risk reports. Consolidates alirezarezvani/claude-skills skill-security-auditor (MIT), smartchainark/skill-security-audit (MIT) and wraps trailofbits supply-chain-risk-auditor scripts."
+requires-python = ">=3.11"
+dependencies = ["mcp>=1.12,<3"]
+
+[dependency-groups]
+dev = ["pytest>=8,<9"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
