@@ -35,16 +35,16 @@ excerpt는 여전히 공격자의 문장을 증거로 인용합니다 — 데이
 ### 설치 (한글 요약)
 
 1. **uv 설치** — macOS: `brew install uv` / Linux: `curl -LsSf https://astral.sh/uv/install.sh | sh` / Windows: `winget install astral-sh.uv` (`uvx`는 uv와 함께 설치됨)
-2. **클라이언트 등록** — 클론 없이 `uvx`로 바로 실행. 아래 플랫폼 표의 절대 경로 커맨드를 각 AI 설정 파일에 추가 (상세는 영문 섹션):
+2. **클라이언트 등록** — PyPI에 공개되어 클론 없이 `uvx security-audit-mcp`로 바로 실행. 아래 플랫폼 표의 절대 경로 커맨드를 각 AI 설정 파일에 추가 (상세는 영문 섹션):
 
 | AI | 설정 파일 |
 |---|---|
-| Claude | `~/.claude.json`의 `mcpServers` 또는 `claude mcp add security-audit -- <uvx경로> --from "git+https://github.com/dokaeby/security-audit-mcp#subdirectory=v1" security-audit-mcp` |
+| Claude | `~/.claude.json`의 `mcpServers` 또는 `claude mcp add security-audit -- <uvx경로> security-audit-mcp` |
 | Codex | `~/.codex/config.toml`에 `[mcp_servers.security-audit]` |
 | Devin | `~/.config/devin/mcp_config.json` |
 | Antigravity | `~/.gemini/config/mcp_config.json` (IDE 재시작 필요) |
 
-공통 커맨드 형태: `<uvx 절대경로> --from "git+https://github.com/dokaeby/security-audit-mcp#subdirectory=v1" security-audit-mcp` — 패키지가 `v1/` 하위 디렉터리에 있으므로 `#subdirectory=v1` 필수. GUI 앱은 PATH를 상속받지 못하므로 반드시 절대 경로 사용 (macOS Apple Silicon `/opt/homebrew/bin/uvx`, Intel `/usr/local/bin/uvx`, Linux `~/.local/bin/uvx`, Windows `%USERPROFILE%\.local\bin\uvx.exe`). PyPI에 공개되면 plain `uvx security-audit-mcp`로 짧아질 예정.
+공통 커맨드 형태: `<uvx 절대경로> security-audit-mcp` — GUI 앱은 PATH를 상속받지 못하므로 반드시 절대 경로 사용 (macOS Apple Silicon `/opt/homebrew/bin/uvx`, Intel `/usr/local/bin/uvx`, Linux `~/.local/bin/uvx`, Windows `%USERPROFILE%\.local\bin\uvx.exe`). 레포 최신 버전을 쓰려면 `uvx --from "git+https://github.com/dokaeby/security-audit-mcp#subdirectory=v1" security-audit-mcp`.
 
 **대안 — 소스에서 실행(개발용)**: 스캐너 자체를 수정하려면 `git clone https://github.com/dokaeby/security-audit-mcp.git && cd security-audit-mcp/v1 && uv run pytest tests/` 후 `<uv 절대경로> run --project <클론>/v1 server.py` 형태로 등록.
 
@@ -115,19 +115,18 @@ on first run if the system Python is too old, so no manual Python install is nee
 The server runs straight from the git repo via `uvx` — no clone needed:
 
 ```
-uvx --from "git+https://github.com/dokaeby/security-audit-mcp#subdirectory=v1" security-audit-mcp
+uvx security-audit-mcp
 ```
 
-(The `#subdirectory=v1` fragment is required because the package lives in the
-`v1/` subdirectory of the repo. Once published to PyPI, this shortens to plain
-`uvx security-audit-mcp`.)
+Published on PyPI. To run the bleeding-edge repo version instead of the PyPI
+release: `uvx --from "git+https://github.com/dokaeby/security-audit-mcp#subdirectory=v1" security-audit-mcp`
 
 Use the **absolute** `uvx` path so GUI apps (which don't inherit your shell PATH)
 can launch the server.
 
 | Platform | `command` | `args` |
 |---|---|---|
-| macOS (Apple Silicon) | `/opt/homebrew/bin/uvx` | `["--from", "git+https://github.com/dokaeby/security-audit-mcp#subdirectory=v1", "security-audit-mcp"]` |
+| macOS (Apple Silicon) | `/opt/homebrew/bin/uvx` | `["security-audit-mcp"]` |
 | macOS (Intel) | `/usr/local/bin/uvx` | same |
 | Linux | `/home/<you>/.local/bin/uvx` | same |
 | Windows | `C:\\Users\\<you>\\.local\\bin\\uvx.exe` | same |
@@ -145,7 +144,7 @@ Config file `~/.claude.json` (macOS/Linux) — merge into the top-level `mcpServ
   "mcpServers": {
     "security-audit": {
       "command": "/opt/homebrew/bin/uvx",
-      "args": ["--from", "git+https://github.com/dokaeby/security-audit-mcp#subdirectory=v1", "security-audit-mcp"]
+      "args": ["security-audit-mcp"]
     }
   }
 }
@@ -154,7 +153,7 @@ Config file `~/.claude.json` (macOS/Linux) — merge into the top-level `mcpServ
 or use the CLI (any platform):
 
 ```sh
-claude mcp add security-audit -- /opt/homebrew/bin/uvx --from "git+https://github.com/dokaeby/security-audit-mcp#subdirectory=v1" security-audit-mcp
+claude mcp add security-audit -- /opt/homebrew/bin/uvx security-audit-mcp
 ```
 
 Verify: `claude mcp list` should show `security-audit` as `✓ Connected`.
@@ -166,7 +165,7 @@ Verify: `claude mcp list` should show `security-audit` as `✓ Connected`.
 ```toml
 [mcp_servers.security-audit]
 command = "/opt/homebrew/bin/uvx"
-args = ["--from", "git+https://github.com/dokaeby/security-audit-mcp#subdirectory=v1", "security-audit-mcp"]
+args = ["security-audit-mcp"]
 ```
 
 Restart Codex, then verify with `codex mcp list` / `/mcp` inside the session.
@@ -180,7 +179,7 @@ Restart Codex, then verify with `codex mcp list` / `/mcp` inside the session.
   "mcpServers": {
     "security-audit": {
       "command": "/opt/homebrew/bin/uvx",
-      "args": ["--from", "git+https://github.com/dokaeby/security-audit-mcp#subdirectory=v1", "security-audit-mcp"]
+      "args": ["security-audit-mcp"]
     }
   }
 }
@@ -197,7 +196,7 @@ Verify: `devin mcp list` should list `security-audit`.
   "mcpServers": {
     "security-audit": {
       "command": "/opt/homebrew/bin/uvx",
-      "args": ["--from", "git+https://github.com/dokaeby/security-audit-mcp#subdirectory=v1", "security-audit-mcp"]
+      "args": ["security-audit-mcp"]
     }
   }
 }
