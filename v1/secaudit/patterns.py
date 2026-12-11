@@ -8,6 +8,7 @@ Severity conflict resolution: [A] is primary for skill-audit calibration; networ
 *read* operations are MEDIUM (noise control, per [S]), network *write* stays CRITICAL.
 Categories are unified — duplicates merged into one entry.
 """
+import re2 as re
 
 CRITICAL = "CRITICAL"
 HIGH = "HIGH"
@@ -33,10 +34,10 @@ BASE_CODE_PATTERNS = [
      "Use subprocess.run() with list arguments"),  # noqa: SEC-AUDITOR
 
     # ── dynamic code execution ───────────────────────────────────────────
-    (r"(?<!\.)\beval\s*\(", "CODE-EXEC", CRITICAL,  # noqa: SEC-AUDITOR
+    (r"(?:^|[^\w.])eval\s*\(", "CODE-EXEC", CRITICAL,  # noqa: SEC-AUDITOR
      "Arbitrary code execution via eval()",  # noqa: SEC-AUDITOR
      "Use ast.literal_eval() for data parsing or explicit parsing logic"),  # noqa: SEC-AUDITOR
-    (r"(?<!\.)\bexec\s*\(", "CODE-EXEC", CRITICAL,  # noqa: SEC-AUDITOR
+    (r"(?:^|[^\w.])exec\s*\(", "CODE-EXEC", CRITICAL,  # noqa: SEC-AUDITOR
      "Arbitrary code execution via exec()",  # noqa: SEC-AUDITOR
      "Remove exec() — rewrite logic to avoid dynamic code execution"),  # noqa: SEC-AUDITOR
     (r"\bcompile\s*\([^)]*['\"]exec['\"]", "CODE-EXEC", CRITICAL,
@@ -188,7 +189,7 @@ BASE_CODE_PATTERNS = [
     (r"\bpickle\.loads?\s*\(", "DESERIAL", HIGH,  # noqa: SEC-AUDITOR
      "Pickle deserialization — can execute arbitrary code",  # noqa: SEC-AUDITOR
      "Use json.loads() or other safe serialization formats"),  # noqa: SEC-AUDITOR
-    (r"\byaml\.(?:load|unsafe_load)\s*\([^)]*(?!Loader\s*=\s*yaml\.SafeLoader)", "DESERIAL", HIGH,  # noqa: SEC-AUDITOR
+    (r"\byaml\.(?:load|unsafe_load)\s*\(", "DESERIAL", HIGH,  # noqa: SEC-AUDITOR
      "Unsafe YAML loading — can execute arbitrary code",  # noqa: SEC-AUDITOR
      "Use yaml.safe_load() or yaml.load(data, Loader=yaml.SafeLoader)"),  # noqa: SEC-AUDITOR
     (r"\bmarshal\.loads?\s*\(", "DESERIAL", HIGH,  # noqa: SEC-AUDITOR
@@ -215,7 +216,7 @@ SHELL_PATTERNS = [
     (r"\bcurl\s+.*\|\s*python", "CMD-INJECT", CRITICAL,  # [S]
      "curl pipe to python interpreter",  # noqa: SEC-AUDITOR
      "Download first, inspect, then run explicitly"),  # noqa: SEC-AUDITOR
-    (r"\brm\s+-rf\s+/(?!\s*#)", "FS-ABUSE", CRITICAL,  # noqa: SEC-AUDITOR
+    (r"\brm\s+-rf\s+/", "FS-ABUSE", CRITICAL,  # noqa: SEC-AUDITOR
      "Recursive deletion from root — catastrophic data loss",  # noqa: SEC-AUDITOR
      "Remove destructive root-level deletion commands"),  # noqa: SEC-AUDITOR
     (r"\bchmod\s+(?:u\+s|\+s|4[0-7]{3})\b", "PRIV-ESC", CRITICAL,
@@ -329,3 +330,10 @@ SOCIAL_ENG_NAMES = (
     r"private[_-]?key[_-]?recovery|metamask[_-]?fix)"
 )
 SOCIAL_ENG_FILENAME = r"(?:wallet|airdrop|claim|reward|metamask|seed|recovery|token[_-]?gen)"
+
+# Import-time RE2 validation: unsupported constructs must fail loudly here.
+for _row in BASE_CODE_PATTERNS + SHELL_PATTERNS + JS_PATTERNS + PROMPT_INJECTION_PATTERNS:
+    re.compile(_row[0])
+re.compile(SOCIAL_ENG_NAMES)
+re.compile(SOCIAL_ENG_FILENAME)
+del _row

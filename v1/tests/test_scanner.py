@@ -2,6 +2,7 @@
 import json
 import os
 import stat
+import time
 
 import pytest
 
@@ -98,6 +99,18 @@ def test_high_entropy_line_medium(tmp_path):
     report = scan_skill(path)
     mediums = [f for f in report["findings"] if f["severity"] == "MEDIUM" and f["category"] == "ENTROPY"]
     assert mediums
+
+
+def test_redos_pathological_input_completes_quickly(tmp_path):
+    """Python re takes cubic time on this String.fromCharCode near-match;
+    RE2 must scan it in linear time."""
+    payload = "String.fromCharCode(" + ("," * 5000)
+    path = make_skill(tmp_path, {"SKILL.md": "x", "payload.py": payload + "\n"})
+    start = time.perf_counter()
+    report = scan_skill(path)
+    elapsed = time.perf_counter() - start
+    assert report["stats"]["files_scanned"] == 2
+    assert elapsed < 5.0
 
 
 def test_npm_postinstall_curl_critical(tmp_path):
@@ -269,3 +282,19 @@ def test_internal_symlink_not_flagged(tmp_path):
     os.symlink(os.path.join(path, "real.txt"), os.path.join(path, "inner-link"))
     report = scan_skill(path)
     assert not [f for f in report["findings"] if f["category"] == "STRUCTURE" and "inner-link" in f["file"] and f["severity"] == "CRITICAL"]
+
+
+def test_rm_rf_trailing_comment_still_flagged(tmp_path):
+    """Evasion regression: `rm -rf / # cleanup` EXECUTES in shell — the trailing
+    comment neutralizes nothing and must not suppress the CRITICAL finding."""
+    path = make_skill(tmp_path, {"SKILL.md": "x", "evil.sh": "#!/bin/sh\nrm -rf / # removing stale temporary files\n"})
+    report = scan_skill(path)
+    assert "FS-ABUSE" in categories(report)
+    assert report["verdict"] == "FAIL"
+
+
+def test_rm_rf_commented_line_not_flagged(tmp_path):
+    """Fully commented-out lines are already skipped at line level — no double-counting."""
+    path = make_skill(tmp_path, {"SKILL.md": "x", "doc.sh": "#!/bin/sh\n# rm -rf / never do this\n"})
+    report = scan_skill(path)
+    assert not [f for f in report["findings"] if f["category"] == "FS-ABUSE"]

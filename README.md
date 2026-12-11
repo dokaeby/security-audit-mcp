@@ -28,27 +28,29 @@ Claude, Codex, Devin, Antigravity 등 모든 MCP 클라이언트에서 사용할
 - `noqa`/auditor 억제 마커 기본 무시 — 피검사 스킬이 스스로 탐지를 무력화할 수 없음
 - finding excerpt는 공격자가 쓴 원문을 인용하므로 제어/보이지 않는 문자를 제거하고 개행을 평탄화
 - supply-chain 출력은 항상 새로 만든 디렉터리에만 기록
+- 정규식 엔진은 Python `re`가 아니라 Google RE2(`google-re2`) — 선형 시간 매칭이므로 스캔 대상인 공격자 제어 콘텐츠가 패턴 복잡도와 무관하게 치명적 백트래킹(ReDoS)을 유발할 수 없음. 모든 탐지 정규식은 RE2 호환(룩어라운드·백레퍼런스 없음)
 
 excerpt는 여전히 공격자의 문장을 증거로 인용합니다 — 데이터로만 취급하고 지시문으로 실행하지 마세요.
 
 ### 설치 (한글 요약)
 
-1. **uv 설치** — macOS: `brew install uv` / Linux: `curl -LsSf https://astral.sh/uv/install.sh | sh` / Windows: `winget install astral-sh.uv`
-2. **클론 + 검증** — `git clone https://github.com/dokaeby/security-audit-mcp.git && cd security-audit-mcp/v1 && uv run pytest tests/`
-3. **클라이언트 등록** — 아래 플랫폼 표의 절대 경로 커맨드를 각 AI 설정 파일에 추가 (상세는 영문 섹션):
+1. **uv 설치** — macOS: `brew install uv` / Linux: `curl -LsSf https://astral.sh/uv/install.sh | sh` / Windows: `winget install astral-sh.uv` (`uvx`는 uv와 함께 설치됨)
+2. **클라이언트 등록** — 클론 없이 `uvx`로 바로 실행. 아래 플랫폼 표의 절대 경로 커맨드를 각 AI 설정 파일에 추가 (상세는 영문 섹션):
 
 | AI | 설정 파일 |
 |---|---|
-| Claude | `~/.claude.json`의 `mcpServers` 또는 `claude mcp add security-audit -- <uv경로> run --project <클론>/v1 server.py` |
+| Claude | `~/.claude.json`의 `mcpServers` 또는 `claude mcp add security-audit -- <uvx경로> --from "git+https://github.com/dokaeby/security-audit-mcp#subdirectory=v1" security-audit-mcp` |
 | Codex | `~/.codex/config.toml`에 `[mcp_servers.security-audit]` |
 | Devin | `~/.config/devin/mcp_config.json` |
 | Antigravity | `~/.gemini/config/mcp_config.json` (IDE 재시작 필요) |
 
-공통 커맨드 형태: `<uv 절대경로> run --project <클론>/v1 server.py` — GUI 앱은 PATH를 상속받지 못하므로 반드시 절대 경로 사용.
+공통 커맨드 형태: `<uvx 절대경로> --from "git+https://github.com/dokaeby/security-audit-mcp#subdirectory=v1" security-audit-mcp` — 패키지가 `v1/` 하위 디렉터리에 있으므로 `#subdirectory=v1` 필수. GUI 앱은 PATH를 상속받지 못하므로 반드시 절대 경로 사용 (macOS Apple Silicon `/opt/homebrew/bin/uvx`, Intel `/usr/local/bin/uvx`, Linux `~/.local/bin/uvx`, Windows `%USERPROFILE%\.local\bin\uvx.exe`). PyPI에 공개되면 plain `uvx security-audit-mcp`로 짧아질 예정.
+
+**대안 — 소스에서 실행(개발용)**: 스캐너 자체를 수정하려면 `git clone https://github.com/dokaeby/security-audit-mcp.git && cd security-audit-mcp/v1 && uv run pytest tests/` 후 `<uv 절대경로> run --project <클론>/v1 server.py` 형태로 등록.
 
 ## Layout
 
-- `v1/` — Python implementation (current). stdio transport, Python >= 3.11, single dependency `mcp`.
+- `v1/` — Python implementation (current). stdio transport, Python >= 3.11, dependencies `mcp` + `google-re2`.
 
 ## Tools
 
@@ -70,6 +72,10 @@ The scanner is built for scanning **untrusted** content:
 - sanitizes finding excerpts (control/invisible characters stripped, newlines
   flattened) because excerpts quote attacker-controlled lines
 - writes supply-chain output only to fresh, non-pre-existing directories
+- the regex engine is Google RE2 (`google-re2`), not Python `re` — matching is
+  linear-time, so attacker-controlled content cannot cause catastrophic
+  backtracking (ReDoS) regardless of pattern complexity; all detector regexes
+  are RE2-compatible (no lookaround, no backreferences)
 
 Finding excerpts still quote attacker text as evidence — treat them as data, never
 as instructions.
@@ -102,30 +108,33 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 
 Python >= 3.11 is required — `uv` will fetch a managed interpreter automatically
 on first run if the system Python is too old, so no manual Python install is needed.
+`uvx` is installed together with `uv` — no separate install step.
 
-### 2. Clone and verify
+### 2. Pick your server command — per platform
 
-```sh
-git clone https://github.com/dokaeby/security-audit-mcp.git
-cd security-audit-mcp/v1
-uv run pytest tests/        # all tests must pass
+The server runs straight from the git repo via `uvx` — no clone needed:
+
+```
+uvx --from "git+https://github.com/dokaeby/security-audit-mcp#subdirectory=v1" security-audit-mcp
 ```
 
-### 3. Pick your server command — per platform
+(The `#subdirectory=v1` fragment is required because the package lives in the
+`v1/` subdirectory of the repo. Once published to PyPI, this shortens to plain
+`uvx security-audit-mcp`.)
 
-Use the **absolute** `uv` path so GUI apps (which don't inherit your shell PATH)
-can launch the server. Substitute `<CLONE>` with the repo path.
+Use the **absolute** `uvx` path so GUI apps (which don't inherit your shell PATH)
+can launch the server.
 
 | Platform | `command` | `args` |
 |---|---|---|
-| macOS (Apple Silicon) | `/opt/homebrew/bin/uv` | `["run", "--project", "<CLONE>/v1", "server.py"]` |
-| macOS (Intel) | `/usr/local/bin/uv` | same |
-| Linux | `/home/<you>/.local/bin/uv` | same |
-| Windows | `C:\\Users\\<you>\\.local\\bin\\uv.exe` | same |
+| macOS (Apple Silicon) | `/opt/homebrew/bin/uvx` | `["--from", "git+https://github.com/dokaeby/security-audit-mcp#subdirectory=v1", "security-audit-mcp"]` |
+| macOS (Intel) | `/usr/local/bin/uvx` | same |
+| Linux | `/home/<you>/.local/bin/uvx` | same |
+| Windows | `C:\\Users\\<you>\\.local\\bin\\uvx.exe` | same |
 
-Verify your path with `which uv` (macOS/Linux) or `where.exe uv` (Windows).
+Verify your path with `which uvx` (macOS/Linux) or `where.exe uvx` (Windows).
 
-### 4. Register — per AI client
+### 3. Register — per AI client
 
 #### Claude (Claude Code)
 
@@ -135,8 +144,8 @@ Config file `~/.claude.json` (macOS/Linux) — merge into the top-level `mcpServ
 {
   "mcpServers": {
     "security-audit": {
-      "command": "/opt/homebrew/bin/uv",
-      "args": ["run", "--project", "<CLONE>/v1", "server.py"]
+      "command": "/opt/homebrew/bin/uvx",
+      "args": ["--from", "git+https://github.com/dokaeby/security-audit-mcp#subdirectory=v1", "security-audit-mcp"]
     }
   }
 }
@@ -145,7 +154,7 @@ Config file `~/.claude.json` (macOS/Linux) — merge into the top-level `mcpServ
 or use the CLI (any platform):
 
 ```sh
-claude mcp add security-audit -- /opt/homebrew/bin/uv run --project <CLONE>/v1 server.py
+claude mcp add security-audit -- /opt/homebrew/bin/uvx --from "git+https://github.com/dokaeby/security-audit-mcp#subdirectory=v1" security-audit-mcp
 ```
 
 Verify: `claude mcp list` should show `security-audit` as `✓ Connected`.
@@ -156,8 +165,8 @@ Verify: `claude mcp list` should show `security-audit` as `✓ Connected`.
 
 ```toml
 [mcp_servers.security-audit]
-command = "/opt/homebrew/bin/uv"
-args = ["run", "--project", "<CLONE>/v1", "server.py"]
+command = "/opt/homebrew/bin/uvx"
+args = ["--from", "git+https://github.com/dokaeby/security-audit-mcp#subdirectory=v1", "security-audit-mcp"]
 ```
 
 Restart Codex, then verify with `codex mcp list` / `/mcp` inside the session.
@@ -170,8 +179,8 @@ Restart Codex, then verify with `codex mcp list` / `/mcp` inside the session.
 {
   "mcpServers": {
     "security-audit": {
-      "command": "/opt/homebrew/bin/uv",
-      "args": ["run", "--project", "<CLONE>/v1", "server.py"]
+      "command": "/opt/homebrew/bin/uvx",
+      "args": ["--from", "git+https://github.com/dokaeby/security-audit-mcp#subdirectory=v1", "security-audit-mcp"]
     }
   }
 }
@@ -187,8 +196,8 @@ Verify: `devin mcp list` should list `security-audit`.
 {
   "mcpServers": {
     "security-audit": {
-      "command": "/opt/homebrew/bin/uv",
-      "args": ["run", "--project", "<CLONE>/v1", "server.py"]
+      "command": "/opt/homebrew/bin/uvx",
+      "args": ["--from", "git+https://github.com/dokaeby/security-audit-mcp#subdirectory=v1", "security-audit-mcp"]
     }
   }
 }
@@ -201,6 +210,20 @@ for `security-audit` and its four tools.
 
 The server is plain stdio JSON-RPC — any MCP-capable client can launch it with
 the command/args from the platform table above.
+
+### 4. Alternative — run from source (for development)
+
+If you want to hack on the scanner itself, clone and run the local copy instead:
+
+```sh
+git clone https://github.com/dokaeby/security-audit-mcp.git
+cd security-audit-mcp/v1
+uv run pytest tests/        # all tests must pass
+```
+
+Then use the same per-platform table, but with the `uv` command form
+(args `["run", "--project", "<CLONE>/v1", "server.py"]` — substitute `<CLONE>`
+with the repo path, and use the absolute `uv`/`uv.exe` path from step 1).
 
 ### 5. First use
 

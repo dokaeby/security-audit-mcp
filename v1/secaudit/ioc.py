@@ -5,7 +5,9 @@ Copyright (c) 2026 smartchainark) — SlowMist ClawHub threat intelligence.
 """
 import json
 import os
-import re
+from typing import Any
+
+import re2 as re
 
 
 class IOCDatabase:
@@ -14,7 +16,7 @@ class IOCDatabase:
             db_path = os.path.join(os.path.dirname(__file__), "ioc_database.json")
         self.ips: set[str] = set()
         self.domains: set[str] = set()
-        self.url_patterns: list[tuple[re.Pattern, str]] = []
+        self.url_patterns: list[tuple[Any, str]] = []
         self.hashes: set[str] = set()
         self._load(db_path)
 

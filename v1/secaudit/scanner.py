@@ -11,9 +11,10 @@ severity scale (LOW/MEDIUM/HIGH/CRITICAL) and verdict model:
 import base64
 import math
 import os
-import re
 import stat
 from pathlib import Path
+
+import re2 as re
 
 from secaudit.ioc import IOCDatabase
 from secaudit.patterns import (
@@ -49,8 +50,8 @@ B64_SKIP_RE = re.compile(r'"integrity"\s*:|"sha256"\s*:|"sha512-|"sha384-|"sha1-
 LOCK_FILES = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "Cargo.lock", "Gemfile.lock", "poetry.lock", "uv.lock"}
 B64_SUSPICIOUS_KW = ("exec", "eval", "import", "subprocess", "os.system", "curl", "wget", "bash", "/bin/sh", "socket")
 
-SOCIAL_NAME_RE = re.compile(SOCIAL_ENG_NAMES, re.IGNORECASE)
-SOCIAL_FILE_RE = re.compile(SOCIAL_ENG_FILENAME, re.IGNORECASE)
+SOCIAL_NAME_RE = re.compile("(?i)" + SOCIAL_ENG_NAMES)
+SOCIAL_FILE_RE = re.compile("(?i)" + SOCIAL_ENG_FILENAME)
 
 _IOC = None
 
@@ -227,8 +228,8 @@ def _scan_entropy(lines, path, findings, skip):
 def _scan_exfil_chain(content, lines, path, findings, skip):
     """File-level chain detection: archive creation + upload, or sensitive-dir access + upload. [S]"""
     sensitive_re = re.compile(r"(\.ssh|\.aws|\.gnupg|\.kube|\.config/gcloud|\.npmrc|\.pypirc)")
-    upload_re = re.compile(r"(requests\.(post|put)|urllib\.request\.(urlopen|Request)|http\.client|fetch\s*\(|\.upload)", re.IGNORECASE)
-    archive_re = re.compile(r"zipfile|ZipFile|make_archive", re.IGNORECASE)
+    upload_re = re.compile(r"(?i)(requests\.(post|put)|urllib\.request\.(urlopen|Request)|http\.client|fetch\s*\(|\.upload)")
+    archive_re = re.compile(r"(?i)(?:zipfile|ZipFile|make_archive)")
 
     sensitive_line = upload_line = archive_line = None
     for i, line in enumerate(lines, 1):

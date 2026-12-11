@@ -3,7 +3,16 @@ name = "security-audit-mcp"
 version = "0.1.0"
 description = "Unified security-audit MCP server: skill/plugin auditing, prompt-injection scanning, supply-chain risk reports. Consolidates alirezarezvani/claude-skills skill-security-auditor (MIT), smartchainark/skill-security-audit (MIT) and wraps trailofbits supply-chain-risk-auditor scripts."
 requires-python = ">=3.11"
-dependencies = ["mcp>=1.12,<3"]
+license = {text = "MIT"}
+readme = "README.md"
+authors = [{name = "dokaeby"}]
+keywords = ["security", "mcp", "audit", "prompt-injection", "supply-chain"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+]
+dependencies = ["mcp>=1.12,<3", "google-re2>=1.1.20251023"]
 
 [dependency-groups]
 dev = ["pytest>=8,<9"]
@@ -11,3 +20,16 @@ dev = ["pytest>=8,<9"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[project.urls]
+Repository = "https://github.com/dokaeby/security-audit-mcp"
+
+[project.scripts]
+security-audit-mcp = "secaudit.server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["secaudit"]
