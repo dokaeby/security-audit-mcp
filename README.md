@@ -5,6 +5,47 @@ Consolidates four overlapping security-audit skills into deterministic, agent-ag
 MCP tools — one server, usable from Claude, Codex, Devin, Antigravity and any other
 MCP-capable client.
 
+## 한글 안내
+
+AI 에이전트 스킬/플러그인과 프로젝트 의존성을 위한 통합 보안 감사 MCP 서버입니다.
+중복되는 4개의 보안 감사 스킬을 하나의 결정론적 MCP 도구로 통합했습니다 — 서버 하나로
+Claude, Codex, Devin, Antigravity 등 모든 MCP 클라이언트에서 사용할 수 있습니다.
+
+### 도구
+
+| 도구 | 용도 |
+|---|---|
+| `audit_skill(path, strict, honor_suppressions)` | 스킬/플러그인 설치 전 통합 감사 — 명령 주입, 자격증명 탈취, 유출 체인, 설치 훅, 숨겨진 문자(제로폭/bidi/유니코드 태그), 프롬프트 인젝션, base64 페이로드, 엔트로피, 지속성(persistence), IOC 매칭(SlowMist ClawHub), 타이포스쿼팅. PASS/WARN/FAIL 판정 + file:line 근거 |
+| `scan_prompt_injection(path)` | 마크다운/텍스트의 프롬프트 인젝션·숨겨진 문자 전용 스캔 |
+| `audit_installed_skills(dirs?)` | 설치된 전체 스킬 함대 스캔 |
+| `supply_chain_audit(project_dir, output_dir?)` | 의존성 공급망 리포트 — Trail of Bits collector 래핑 |
+
+### 보안 특성
+
+스캐너는 **신뢰할 수 없는** 콘텐츠를 검사한다는 전제로 설계됐습니다.
+
+- 스캔 대상 파일을 읽을 때 심링크를 절대 따라가지 않음 (악성 스킬의 `requirements.txt -> ~/.aws/credentials` 유출 방지)
+- `noqa`/auditor 억제 마커 기본 무시 — 피검사 스킬이 스스로 탐지를 무력화할 수 없음
+- finding excerpt는 공격자가 쓴 원문을 인용하므로 제어/보이지 않는 문자를 제거하고 개행을 평탄화
+- supply-chain 출력은 항상 새로 만든 디렉터리에만 기록
+
+excerpt는 여전히 공격자의 문장을 증거로 인용합니다 — 데이터로만 취급하고 지시문으로 실행하지 마세요.
+
+### 설치 (한글 요약)
+
+1. **uv 설치** — macOS: `brew install uv` / Linux: `curl -LsSf https://astral.sh/uv/install.sh | sh` / Windows: `winget install astral-sh.uv`
+2. **클론 + 검증** — `git clone https://github.com/dokaeby/security-audit-mcp.git && cd security-audit-mcp/v1 && uv run pytest tests/`
+3. **클라이언트 등록** — 아래 플랫폼 표의 절대 경로 커맨드를 각 AI 설정 파일에 추가 (상세는 영문 섹션):
+
+| AI | 설정 파일 |
+|---|---|
+| Claude | `~/.claude.json`의 `mcpServers` 또는 `claude mcp add security-audit -- <uv경로> run --project <클론>/v1 server.py` |
+| Codex | `~/.codex/config.toml`에 `[mcp_servers.security-audit]` |
+| Devin | `~/.config/devin/mcp_config.json` |
+| Antigravity | `~/.gemini/config/mcp_config.json` (IDE 재시작 필요) |
+
+공통 커맨드 형태: `<uv 절대경로> run --project <클론>/v1 server.py` — GUI 앱은 PATH를 상속받지 못하므로 반드시 절대 경로 사용.
+
 ## Layout
 
 - `v1/` — Python implementation (current). stdio transport, Python >= 3.11, single dependency `mcp`.
