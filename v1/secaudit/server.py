@@ -9,6 +9,7 @@ Consolidates four overlapping security-audit skills into deterministic MCP tools
 
 Run:  uv run --project <this dir> server.py   (stdio transport)
 """
+import os
 from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
@@ -89,12 +90,26 @@ def scan_prompt_injection(path: str) -> dict:
         files = [target]
     else:
         files = []
-        for p in target.rglob("*"):
-            if len(files) >= 200:
-                file_cap_hit = True
+        # Deterministic lazy traversal: os.walk with dirnames/filenames sorted.
+        # pathlib rglob order is filesystem-dependent, which would make WHICH
+        # files fall inside the 200-file cap nondeterministic — unacceptable
+        # for a reproducible security scan. ".git" and symlinked directories
+        # are pruned in-place so walk never descends into them (symlinked dirs
+        # could escape the target tree; followlinks stays False).
+        for dirpath, dirnames, filenames in os.walk(target, topdown=True, followlinks=False):
+            dirnames[:] = sorted(
+                d for d in dirnames
+                if d != ".git" and not os.path.islink(os.path.join(dirpath, d))
+            )
+            for name in sorted(filenames):
+                if len(files) >= 200:
+                    file_cap_hit = True
+                    break
+                p = Path(dirpath) / name
+                if p.is_file() and not p.is_symlink() and p.suffix.lower() in TEXT_EXTENSIONS and ".git" not in p.parts:
+                    files.append(p)
+            if file_cap_hit:
                 break
-            if p.is_file() and not p.is_symlink() and p.suffix.lower() in TEXT_EXTENSIONS and ".git" not in p.parts:
-                files.append(p)
     all_findings = []
     findings_truncated = False
     for f in files:

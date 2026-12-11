@@ -45,6 +45,23 @@ MAX_FILES = 2000
 MAX_FINDINGS = 1000
 
 
+_PREFILTER_CACHE: dict = {}
+
+
+def _prefilter_re(patterns) -> object:
+    """Combined alternation of all patterns in the list, used as a cheap per-line
+    prefilter. Lines that can't match anything (the vast majority) cost one regex
+    search instead of one per pattern — adversarial files with millions of lines
+    no longer multiply CPU by the pattern count. Non-matching lines are the common
+    case; matching lines still run the individual patterns for classification."""
+    key = tuple(pat[0] for pat in patterns)
+    combined = _PREFILTER_CACHE.get(key)
+    if combined is None:
+        combined = re.compile("|".join(f"(?:{pat})" for pat in key))
+        _PREFILTER_CACHE[key] = combined
+    return combined
+
+
 class _BoundedFindings(list):
     """Findings list capped at MAX_FINDINGS so hostile input cannot amplify memory/output."""
 
@@ -154,7 +171,8 @@ def _read(path: Path) -> str | None:
         return None
 
 
-def _scan_line_patterns(lines, patterns, path, ext, findings, skip):
+def _scan_line_patterns(lines, patterns, path, ext, findings, skip, yaml_safe_lines=None):
+    prefilter = _prefilter_re(patterns)
     for i, line in enumerate(lines, 1):
         if len(findings) >= MAX_FINDINGS:
             break
@@ -165,6 +183,8 @@ def _scan_line_patterns(lines, patterns, path, ext, findings, skip):
             continue
         if i in skip:
             continue
+        if not prefilter.search(line):
+            continue
         for regex, category, severity, risk, fix in patterns:
             if re.search(regex, line):
                 # yaml.load(..., Loader=yaml.SafeLoader) is the safe form recommended
@@ -172,14 +192,13 @@ def _scan_line_patterns(lines, patterns, path, ext, findings, skip):
                 # The kwarg must be inside the call parens — a trailing comment like
                 # `yaml.load(x)  # SafeLoader` is a trivial evasion, not safe usage.
                 if regex == YAML_LOAD_PATTERN:
-                    # Suppress only when the whole line is a single yaml.load call whose
-                    # kwarg is a real SafeLoader — anything looser is evadable:
-                    #   yaml.load(a, Loader=yaml.Loader); yaml.load(b, Loader=yaml.SafeLoader)
-                    #   yaml.load(secret)  # Loader=yaml.SafeLoader   (comment evasion)
-                    #   Loader=SafeLoaderX                           (name-prefix evasion)
-                    # Nested-paren args and multiline calls still get flagged — overwarning
-                    # legitimate safe forms is the fail-safe direction for a scanner.
-                    if re.search(r"^(?:\s*[\w.\[\]]+\s*=\s*)?\s*yaml\.load\s*\([^;#)]*Loader\s*=\s*(?:yaml\.)?C?SafeLoader\b[^;#)]*\)\s*(?:#.*)?$", line):
+                    if yaml_safe_lines is not None:
+                        # AST is authoritative — immune to line-text evasions and
+                        # correct for multiline/nested-paren calls
+                        if i in yaml_safe_lines:
+                            continue
+                    elif re.search(r"^(?:\s*[\w.\[\]]+\s*=\s*)?\s*yaml\.load\s*\([^;#)]*Loader\s*=\s*yaml\.C?SafeLoader\b[^;#)]*\)\s*(?:#.*)?$", line):
+                        # fallback for unparseable files: strict full-line single-call form
                         continue
                 findings.append(_finding(severity, category, path, i, stripped, risk, fix, "line-pattern"))
 
@@ -449,15 +468,89 @@ def _scan_structure(root: Path, findings):
                 pass
 
 
+def _yaml_safeloader_lines(content: str) -> set[int] | None:
+    """Line numbers of yaml.load(...) calls that pass a real SafeLoader/CSafeLoader
+    keyword, according to the AST — immune to the line-text evasions (trailing
+    comments, cross-statement, name prefixes). Returns None when the file does not
+    parse, meaning callers should fall back to the strict line heuristic."""
+    import ast
+    try:
+        tree = ast.parse(content)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+    # Trust model: only the attribute form `yaml.SafeLoader`/`yaml.CSafeLoader` is
+    # accepted, and only when nothing in the module rebinds or monkeypatches the
+    # relevant names. Bare `Loader=SafeLoader` is NEVER trusted — rebinding
+    # (`SafeLoader = yaml.Loader`) is a trivial full evasion. That makes legitimate
+    # `from yaml import SafeLoader` style a false positive — the fail-safe direction.
+    yaml_imported = False
+    tampered = False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "yaml" and alias.asname in (None, "yaml"):
+                    yaml_imported = True
+                if alias.asname == "yaml" and alias.name != "yaml":
+                    tampered = True  # import evil as yaml
+        elif isinstance(node, ast.ImportFrom) and node.module == "yaml":
+            yaml_imported = True
+        elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+            targets = []
+            if isinstance(node, ast.Assign):
+                targets = list(node.targets)
+            elif isinstance(node, ast.AnnAssign):
+                targets = [node.target]
+            else:
+                targets = [node.target]
+            for t in targets:
+                # rebinding the module name itself: yaml = something
+                if isinstance(t, ast.Name) and t.id == "yaml":
+                    tampered = True
+                # monkeypatching the loader classes: yaml.SafeLoader = yaml.Loader
+                if (isinstance(t, ast.Attribute) and t.attr in ("SafeLoader", "CSafeLoader")
+                        and isinstance(t.value, ast.Name) and t.value.id == "yaml"):
+                    tampered = True
+    if tampered or not yaml_imported:
+        return set()
+
+    # A line is safe only if EVERY yaml.load call touching it is safe — a line
+    # carrying both an unsafe and a safe call must stay flagged (findings are
+    # line-granular, so per-line mixed calls can't be distinguished downstream).
+    unsafe_lines: set[int] = set()
+    safe_lines: set[int] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if not (isinstance(func, ast.Attribute) and func.attr == "load"
+                and isinstance(func.value, ast.Name) and func.value.id == "yaml"):
+            continue
+        is_safe = False
+        for kw in node.keywords:
+            if kw.arg != "Loader":
+                continue
+            val = kw.value
+            if (isinstance(val, ast.Attribute) and val.attr in ("SafeLoader", "CSafeLoader")
+                    and isinstance(val.value, ast.Name) and val.value.id == "yaml"):
+                is_safe = True
+        end = getattr(node, "end_lineno", None) or node.lineno
+        target = safe_lines if is_safe else unsafe_lines
+        target.update(range(node.lineno, end + 1))
+    return safe_lines - unsafe_lines
+
+
 def scan_text_for_injection(text: str, name: str, honor_suppressions: bool = False) -> list[dict]:
     """Scan raw text (markdown/prose) for prompt-injection and hidden-character patterns."""
     findings = _BoundedFindings()
     lines = text.split("\n")
     skip = suppressed_lines(lines) if honor_suppressions else set()
+    prefilter = _prefilter_re(PROMPT_INJECTION_PATTERNS)
     for i, line in enumerate(lines, 1):
         if len(findings) >= MAX_FINDINGS:
             break
         if i in skip:
+            continue
+        if not prefilter.search(line):
             continue
         for regex, category, severity, risk, fix in PROMPT_INJECTION_PATTERNS:
             if re.search(regex, line):
@@ -522,14 +615,18 @@ def scan_skill(path: str, strict: bool = False, honor_suppressions: bool = False
                 patterns += SHELL_PATTERNS
             if ext in {".js", ".ts", ".mjs", ".cjs"}:
                 patterns += JS_PATTERNS
-            _scan_line_patterns(lines, patterns, f, ext, findings, skip)
+            yaml_safe = _yaml_safeloader_lines(content) if ext == ".py" else None
+            _scan_line_patterns(lines, patterns, f, ext, findings, skip, yaml_safe_lines=yaml_safe)
             _scan_exfil_chain(content, lines, f, findings, skip)
         elif ext in MD_EXTENSIONS:
             stats["md_files"] += 1
+            pi_prefilter = _prefilter_re(PROMPT_INJECTION_PATTERNS)
             for i, line in enumerate(lines, 1):
                 if len(findings) >= MAX_FINDINGS:
                     break
                 if i in skip:
+                    continue
+                if not pi_prefilter.search(line):
                     continue
                 for regex, category, severity, risk, fix in PROMPT_INJECTION_PATTERNS:
                     if re.search(regex, line):

@@ -378,17 +378,27 @@ def test_yaml_safeloader_kwarg_still_suppressed(tmp_path):
     assert not [f for f in report["findings"] if f["category"] == "DESERIAL" and "yaml" in f["excerpt"]]
 
 
-def test_yaml_nested_paren_safe_call_is_overwarning_not_evading(tmp_path):
-    """Strict suppression semantics: yaml.load(str(data), Loader=yaml.SafeLoader) is
-    legitimately safe, but line-based scanning cannot prove the kwarg belongs to the
-    call once nested parens appear — it stays flagged. Overwarning is the fail-safe
-    direction; loosening this reopens cross-paren evasion."""
+def test_yaml_nested_paren_safe_call_suppressed_via_ast(tmp_path):
+    """AST-based suppression is precise: yaml.load(str(data), Loader=yaml.SafeLoader)
+    is legitimately safe and correctly suppressed — nested parens are no longer a
+    false positive, and this does not reopen evasion because the AST checks the
+    actual keyword argument rather than line text."""
     path = make_skill(tmp_path, {
         "SKILL.md": "x",
         "nested.py": "import yaml\nyaml.load(str(data), Loader=yaml.SafeLoader)\n",
     })
     report = scan_skill(path)
-    assert [f for f in report["findings"] if f["category"] == "DESERIAL" and f["file"].endswith("nested.py")]
+    assert not [f for f in report["findings"] if f["category"] == "DESERIAL" and "yaml.load" in f["excerpt"]]
+
+
+def test_yaml_multiline_safe_call_suppressed_via_ast(tmp_path):
+    """Black-style multiline safe calls are correctly understood by the AST."""
+    path = make_skill(tmp_path, {
+        "SKILL.md": "x",
+        "multi.py": "import yaml\ndata = yaml.load(\n    stream,\n    Loader=yaml.SafeLoader,\n)\n",
+    })
+    report = scan_skill(path)
+    assert not [f for f in report["findings"] if f["category"] == "DESERIAL" and "yaml.load" in f["excerpt"]]
 
 
 def test_yaml_cross_statement_evasion_still_flagged(tmp_path):
@@ -436,3 +446,35 @@ def test_truncated_scan_never_passes(tmp_path):
     report = scan_skill(path)
     assert report.get("truncated") is True
     assert report["verdict"] != "PASS", "truncated scan reported PASS — coverage lie"
+
+
+def test_yaml_safeloader_rebinding_evasion_flagged(tmp_path):
+    """F1 regression: rebinding the SafeLoader name to the unsafe yaml.Loader
+    must never suppress detection."""
+    path = make_skill(tmp_path, {
+        "SKILL.md": "x",
+        "evil.py": "import yaml\nSafeLoader = yaml.Loader\nyaml.load(untrusted, Loader=SafeLoader)\n",
+    })
+    report = scan_skill(path)
+    assert [f for f in report["findings"] if f["category"] == "DESERIAL" and "yaml.load" in f["excerpt"]]
+
+
+def test_yaml_monkeypatch_evasion_flagged(tmp_path):
+    """F2 regression: monkeypatching yaml.SafeLoader taints the module —
+    nothing is suppressed."""
+    path = make_skill(tmp_path, {
+        "SKILL.md": "x",
+        "evil.py": "import yaml\nyaml.SafeLoader = yaml.Loader\nyaml.load(data, Loader=yaml.SafeLoader)\n",
+    })
+    report = scan_skill(path)
+    assert [f for f in report["findings"] if f["category"] == "DESERIAL" and "yaml.load" in f["excerpt"]]
+
+
+def test_yaml_import_evil_as_yaml_not_suppressed(tmp_path):
+    """import evil as yaml — the attribute form means nothing when yaml isn't PyYAML."""
+    path = make_skill(tmp_path, {
+        "SKILL.md": "x",
+        "evil.py": "import evil as yaml\nyaml.load(data, Loader=yaml.SafeLoader)\n",
+    })
+    report = scan_skill(path)
+    assert [f for f in report["findings"] if f["category"] == "DESERIAL" and "yaml.load" in f["excerpt"]]
