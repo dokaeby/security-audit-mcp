@@ -18,6 +18,9 @@ LOW = "LOW"
 # Each entry: (regex, category, severity, risk, fix)
 # Applied to all code files (.py .sh .bash .js .ts .mjs .cjs) unless suffixed otherwise.
 
+YAML_UNSAFE_LOAD_PATTERN = r"\byaml\.unsafe_load\s*\("
+YAML_LOAD_PATTERN = r"\byaml\.load\s*\("
+
 BASE_CODE_PATTERNS = [
     # ── command injection ────────────────────────────────────────────────
     (r"\bos\.system\s*\(", "CMD-INJECT", CRITICAL,  # noqa: SEC-AUDITOR
@@ -189,8 +192,11 @@ BASE_CODE_PATTERNS = [
     (r"\bpickle\.loads?\s*\(", "DESERIAL", HIGH,  # noqa: SEC-AUDITOR
      "Pickle deserialization — can execute arbitrary code",  # noqa: SEC-AUDITOR
      "Use json.loads() or other safe serialization formats"),  # noqa: SEC-AUDITOR
-    (r"\byaml\.(?:load|unsafe_load)\s*\(", "DESERIAL", HIGH,  # noqa: SEC-AUDITOR
-     "Unsafe YAML loading — can execute arbitrary code",  # noqa: SEC-AUDITOR
+    (YAML_UNSAFE_LOAD_PATTERN, "DESERIAL", HIGH,  # noqa: SEC-AUDITOR
+     "yaml.unsafe_load() can execute arbitrary code during deserialization",  # noqa: SEC-AUDITOR
+     "Use yaml.safe_load() or yaml.load(data, Loader=yaml.SafeLoader)"),  # noqa: SEC-AUDITOR
+    (YAML_LOAD_PATTERN, "DESERIAL", HIGH,  # noqa: SEC-AUDITOR
+     "yaml.load() without SafeLoader can execute arbitrary code during deserialization",  # noqa: SEC-AUDITOR
      "Use yaml.safe_load() or yaml.load(data, Loader=yaml.SafeLoader)"),  # noqa: SEC-AUDITOR
     (r"\bmarshal\.loads?\s*\(", "DESERIAL", HIGH,  # noqa: SEC-AUDITOR
      "Marshal deserialization — can execute arbitrary code",  # noqa: SEC-AUDITOR

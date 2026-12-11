@@ -54,6 +54,41 @@ def test_scan_prompt_injection_tool(tmp_path):
     assert result["summary"]["total"] >= 1
 
 
+def test_scan_prompt_injection_caps_at_200_files(tmp_path):
+    from secaudit.server import scan_prompt_injection
+    d = tmp_path / "many"
+    d.mkdir()
+    for i in range(250):
+        (d / f"f{i:03d}.md").write_text(f"doc {i}\n", encoding="utf-8")
+    result = scan_prompt_injection(str(d))
+    assert "error" not in result.get("status", "")
+    assert result["files_scanned"] == 200
+
+
+def test_audit_installed_skills_isolates_crashing_skill(tmp_path, monkeypatch):
+    import secaudit.server as server
+    fleet = tmp_path / "skills"
+    (fleet / "good-one").mkdir(parents=True)
+    (fleet / "good-one" / "SKILL.md").write_text("# fine\n", encoding="utf-8")
+    (fleet / "bad-one").mkdir(parents=True)
+    (fleet / "bad-one" / "SKILL.md").write_text("# fine\n", encoding="utf-8")
+
+    real_scan_skill = server.scan_skill
+
+    def exploding_scan_skill(path, **kwargs):
+        if "bad-one" in path:
+            raise RuntimeError("scanner blew up on malicious content")
+        return real_scan_skill(path, **kwargs)
+
+    monkeypatch.setattr(server, "scan_skill", exploding_scan_skill)
+    result = server.audit_installed_skills(dirs=[str(fleet)])
+    assert result["summary"]["scanned"] == 1
+    by_name = {s["skill"]: s for s in result["skills"]}
+    assert by_name["good-one"]["verdict"] == "PASS"
+    assert "error" in by_name["bad-one"]
+    assert "scanner blew up" in by_name["bad-one"]["error"]
+
+
 def test_audit_installed_skills_shape(tmp_path):
     from secaudit.server import audit_installed_skills
     fleet = tmp_path / "skills"
